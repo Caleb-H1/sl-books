@@ -254,6 +254,8 @@ input{font:inherit;min-height:46px;border:2px solid var(--line);border-radius:14
  <p>Azure Speech 키를 넣으면 자연스러운 원어민 목소리와 소리 단위 발음 채점이 켜져요. 키는 이 기기에만 저장돼요.</p>
  <input id="azKey" type="password" placeholder="Azure Speech 키" autocomplete="off">
  <input id="azReg" placeholder="지역 (예: koreacentral)" autocomplete="off">
+ <p style="margin-top:6px"><b style="color:var(--ink)">키가 없을 때 쓸 목소리</b> (이 기기에 있는 목소리)</p>
+ <div class="row"><select id="voiceSel" style="flex:1;min-height:46px;border:2px solid var(--line);border-radius:14px;padding:0 10px;font:inherit"></select><button id="voiceTest">▶ 들어보기</button></div>
  <div class="row"><button id="setSave" class="dark">저장</button><button id="setDel">키 지우기</button><button data-close>닫기</button></div>
  <p id="setMsg"></p>
 </div></div>
@@ -335,7 +337,10 @@ function renderShelf(){
 $('bName').onclick=()=>{$('nameIn').value=kidName();$('mName').classList.remove('hid');$('nameIn').focus()};
 $('nameOk').onclick=()=>{ls.set('slb_name',$('nameIn').value.trim());$('mName').classList.add('hid');renderShelf()};
 $('nameIn').onkeydown=e=>{if(e.key==='Enter')$('nameOk').click()};
-$('bSet').onclick=()=>{$('azKey').value=ls.get('slb_key','');$('azReg').value=ls.get('slb_reg','')||AZURE_REGION;$('setMsg').textContent=AZURE_KEY?'이 파일에 키가 들어 있어서 그 키를 사용해요.':'';$('mSet').classList.remove('hid')};
+function fillVoices(){const vs=enVoices(),cur=(bv=pickVoice())?.name;$('voiceSel').innerHTML=vs.length?vs.map(v=>`<option value="${esc(v.name)}"${v.name===cur?' selected':''}>${esc(v.name)} (${esc(v.lang)})${voiceRank(v)<=2?' ★':''}</option>`).join(''):'<option>영어 목소리가 없어요</option>'}
+$('voiceSel').onchange=()=>{ls.set('slb_voice',$('voiceSel').value);bv=pickVoice()};
+$('voiceTest').onclick=()=>{const v=enVoices().find(x=>x.name===$('voiceSel').value);try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance("Hello! It's Tumi's first trip to the park.");u.lang='en-US';if(v)u.voice=v;u.rate=.92;speechSynthesis.speak(u)}catch{}};
+$('bSet').onclick=()=>{fillVoices();$('azKey').value=ls.get('slb_key','');$('azReg').value=ls.get('slb_reg','')||AZURE_REGION;$('setMsg').textContent=AZURE_KEY?'이 파일에 키가 들어 있어서 그 키를 사용해요.':'';$('mSet').classList.remove('hid')};
 $('setSave').onclick=async()=>{const k=$('azKey').value.trim(),r=$('azReg').value.trim()||AZURE_REGION;ls.set('slb_key',k);ls.set('slb_reg',r);AC.clear();$('setMsg').textContent='확인하는 중…';
  try{await synth('Hello!','0%');$('setMsg').textContent='✅ 연결됐어요! 원어민 목소리와 발음 채점이 켜졌어요.'}catch(e){$('setMsg').textContent='❌ 연결하지 못했어요. 키와 지역을 다시 확인해 주세요.'}renderShelf()};
 $('setDel').onclick=()=>{ls.set('slb_key','');$('azKey').value='';AC.clear();$('setMsg').textContent='키를 지웠어요.';renderShelf()};
@@ -417,9 +422,12 @@ document.addEventListener('click',e=>{if(!e.target.closest('#pop')&&!e.target.cl
 
 /* ───────── 목소리 (Azure 원어민 · 없으면 브라우저 목소리) ───────── */
 const AC=new Map();let audio=null,raf=0,bv=null;
-function pickVoice(){const vs=(window.speechSynthesis?.getVoices()||[]).filter(v=>/^en[-_](US|GB|AU|CA)/i.test(v.lang));
+function voiceRank(v){const n=v.name;return /Natural|Online/i.test(n)?0:/Premium/i.test(n)?1:/Enhanced|Siri/i.test(n)?2:/Google/i.test(n)?3:/Samantha|Ava|Zoe|Allison|Susan|Karen/i.test(n)?4:9}
+function enVoices(){return (window.speechSynthesis?.getVoices()||[]).filter(v=>/^en[-_](US|GB|AU|CA|IE|NZ)/i.test(v.lang)).sort((a,b)=>voiceRank(a)-voiceRank(b)||a.name.localeCompare(b.name))}
+function pickVoice(){const saved=ls.get('slb_voice','');const vs=enVoices();const sv=vs.find(v=>v.name===saved);if(sv)return sv;return vs[0]||null}
+function pickVoiceOld(){const vs=(window.speechSynthesis?.getVoices()||[]).filter(v=>/^en[-_](US|GB|AU|CA)/i.test(v.lang));
  for(const p of [/Natural/i,/(Ana|Aria|Jenny|Ava|Emma)/i,/Google US English/i,/Samantha/i,/Google UK English Female/i,/^en[-_]US/i]){const v=vs.find(v=>p.test(v.name)||p.test(v.lang));if(v)return v}return vs[0]||null}
-try{speechSynthesis.onvoiceschanged=()=>{bv=pickVoice()};bv=pickVoice()}catch{}
+try{speechSynthesis.onvoiceschanged=()=>{bv=pickVoice();if(!$('mSet').classList.contains('hid'))fillVoices()};bv=pickVoice()}catch{}
 function hl(si,i){document.querySelectorAll('#txt .w.now').forEach(s=>s.classList.remove('now'));if(i>=0){const el=document.querySelector(`#txt .w[data-s="${si}"][data-i="${i}"]`);if(el)el.classList.add('now')}}
 function stopAll(){if(audio){try{audio.pause()}catch{}audio=null}cancelAnimationFrame(raf);try{speechSynthesis.cancel()}catch{}hl(0,-1)}
 function synth(text,rate){const k=text+'|'+rate;if(AC.has(k))return AC.get(k);
@@ -437,7 +445,7 @@ async function say(text,rate=S.rate,si=null){stopAll();const toks=si!=null?TK[si
    const loop=()=>{if(audio!==me)return;const ct=me.currentTime;let cur=-1;for(const m of map)if(m.t<=ct)cur=m.i;hl(si,cur);raf=requestAnimationFrame(loop)};raf=requestAnimationFrame(loop)}
   await new Promise(r=>{me.onended=r;me.onerror=r;me.onpause=r;me.play().catch(r)});if(audio===me)stopAll()}
  catch(e){await sayBrowser(text,rate,si,toks)}}
-function sayBrowser(text,rate,si,toks){return new Promise(r=>{try{const u=new SpeechSynthesisUtterance(text);u.lang='en-US';bv=bv||pickVoice();if(bv)u.voice=bv;u.rate=rate==='0%'?.92:rate==='-25%'?.72:.8;u.pitch=1.05;
+function sayBrowser(text,rate,si,toks){return new Promise(r=>{try{const u=new SpeechSynthesisUtterance(text);u.lang='en-US';bv=bv||pickVoice();if(bv)u.voice=bv;u.rate=rate==='0%'?.92:rate==='-25%'?.72:.8;
   if(toks)u.onboundary=e=>{let cur=-1;toks.forEach((t,i)=>{if(t.a<=e.charIndex)cur=i});hl(si,cur)};
   u.onend=()=>{hl(0,-1);r()};u.onerror=()=>r();speechSynthesis.cancel();speechSynthesis.speak(u)}catch{r()}})}
 $('bListen').onclick=async()=>{
