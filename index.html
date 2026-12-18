@@ -439,7 +439,8 @@ function pickVoiceOld(){const vs=(window.speechSynthesis?.getVoices()||[]).filte
  for(const p of [/Natural/i,/(Ana|Aria|Jenny|Ava|Emma)/i,/Google US English/i,/Samantha/i,/Google UK English Female/i,/^en[-_]US/i]){const v=vs.find(v=>p.test(v.name)||p.test(v.lang));if(v)return v}return vs[0]||null}
 try{speechSynthesis.onvoiceschanged=()=>{bv=pickVoice();if(!$('mSet').classList.contains('hid'))fillVoices()};bv=pickVoice()}catch{}
 function hl(si,i){document.querySelectorAll('#txt .w.now').forEach(s=>s.classList.remove('now'));if(i>=0){const el=document.querySelector(`#txt .w[data-s="${si}"][data-i="${i}"]`);if(el)el.classList.add('now')}}
-function stopAll(){if(audio){try{audio.pause()}catch{}audio=null}cancelAnimationFrame(raf);try{speechSynthesis.cancel()}catch{}hl(0,-1)}
+let playTok=0;
+function stopAll(){playTok++;if(audio){try{audio.pause();audio.src=''}catch{}audio=null}cancelAnimationFrame(raf);try{speechSynthesis.cancel()}catch{}hl(0,-1)}
 function synth(text,rate){const k=text+'|'+rate;if(AC.has(k))return AC.get(k);
  const pr=new Promise((res,rej)=>{if(!SDK||!key())return rej(new Error('no key'));
   const cfg=SDK.SpeechConfig.fromSubscription(key(),region());cfg.speechSynthesisOutputFormat=SDK.SpeechSynthesisOutputFormat.Audio24Khz48KBitRateMonoMp3;
@@ -449,12 +450,12 @@ function synth(text,rate){const k=text+'|'+rate;if(AC.has(k))return AC.get(k);
   s.speakSsmlAsync(`<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-US"><voice name="${VOICE}"><prosody rate="${rate}">${x}</prosody></voice></speak>`,
    r=>{s.close();if(r.reason===SDK.ResultReason.SynthesizingAudioCompleted)res({url:URL.createObjectURL(new Blob([r.audioData],{type:'audio/mpeg'})),bd});else rej(new Error(r.errorDetails||'tts'))},e=>{s.close();rej(e)})});
  AC.set(k,pr);pr.catch(()=>AC.delete(k));return pr}
-async function say(text,rate=S.rate,si=null){stopAll();const toks=si!=null?TK[si]:null;
- try{const{url,bd}=await synth(text,rate);audio=new Audio(url);const me=audio;
+async function say(text,rate=S.rate,si=null){stopAll();const tok=playTok,toks=si!=null?TK[si]:null;
+ try{const{url,bd}=await synth(text,rate);if(tok!==playTok)return;audio=new Audio(url);const me=audio;
   if(toks){const map=[];let j=0;bd.forEach(b=>{let k=j;while(k<toks.length&&toks[k].n!==b.w)k++;if(k<toks.length){map.push({t:b.t,i:k});j=k+1}});
    const loop=()=>{if(audio!==me)return;const ct=me.currentTime;let cur=-1;for(const m of map)if(m.t<=ct)cur=m.i;hl(si,cur);raf=requestAnimationFrame(loop)};raf=requestAnimationFrame(loop)}
   await new Promise(r=>{me.onended=r;me.onerror=r;me.onpause=r;me.play().catch(r)});if(audio===me)stopAll()}
- catch(e){await sayBrowser(text,rate,si,toks)}}
+ catch(e){if(tok!==playTok)return;await sayBrowser(text,rate,si,toks)}}
 function sayBrowser(text,rate,si,toks){return new Promise(r=>{try{const u=new SpeechSynthesisUtterance(text);u.lang='en-US';bv=bv||pickVoice();if(bv)u.voice=bv;u.rate=rate==='0%'?.92:rate==='-25%'?.72:.8;
   if(toks)u.onboundary=e=>{let cur=-1;toks.forEach((t,i)=>{if(t.a<=e.charIndex)cur=i});hl(si,cur)};
   u.onend=()=>{hl(0,-1);r()};u.onerror=()=>r();speechSynthesis.cancel();speechSynthesis.speak(u)}catch{r()}})}
